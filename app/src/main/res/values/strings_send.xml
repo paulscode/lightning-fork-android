@@ -106,6 +106,14 @@
     <string name="send_market_rate">Market rate</string>
     <string name="send_not_available">Not available</string>
     <string name="send_service_pays">Service pays</string>
+    <!-- %1$s: an amount with its unit. -->
+    <string name="send_firm_price">The service\'s price: %1$s</string>
+    <string name="send_getting_firm_price">Asking the service for its price…</string>
+    <string name="send_price_held">Price held</string>
+    <!-- %1$s: a countdown such as 0:25. -->
+    <string name="send_price_held_for">for %1$s</string>
+    <string name="send_price_new_on_pay">New price when you pay</string>
+    <string name="send_new_price_higher">The price ran out, and the service\'s new price is higher. Check it and pay again.</string>
     <!-- %1$s: the least; %2$s: the most, with its unit. -->
     <string name="send_service_pays_range">%1$s to %2$s</string>
     <string name="send_description">Description</string>
@@ -201,6 +209,7 @@
     <string name="send_payment_failed">The payment failed.</string>
     <string name="send_lost_touch">Lost touch with your node before it answered. The payment may still go through.</string>
     <string name="send_cant_reach_node_for_price">Can\'t reach your node to get the new price.</string>
+    <string name="send_expires_too_soon">This invoice expires too soon to pay through the service. Ask for a new invoice and pay it right away.</string>
     <string name="send_hint_dashboard">This is set in the dashboard, under Paying SHA256 invoices.</string>
 
     <!-- Why the send button can't send yet, on the button itself -->
@@ -222,5 +231,6 @@
     <string name="send_blocker_own_bridge_no_liquidity">Not enough in your bridge</string>
     <string name="send_blocker_service_unusable">The service can\'t be used now</string>
     <string name="send_blocker_cant_pay_now">Can\'t pay this now</string>
+    <string name="send_blocker_expires_soon">Expires too soon to pay</string>
     <string name="send_blocker_service_not_paying">The service isn\'t paying now</string>
 </resources>

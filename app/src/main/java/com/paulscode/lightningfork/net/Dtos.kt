@@ -68,8 +68,12 @@ data class BootstrapResponse(
 ) {
     val paysSha256Invoices: Boolean get() = features?.contains(FEATURE_SHA256_INVOICES) == true
 
+    /** Whether it gives a firm price for a SHA256 invoice as soon as it is read (/quote/bitcoin-invoice). */
+    val quotesSha256Invoices: Boolean get() = features?.contains(FEATURE_SHA256_QUOTE) == true
+
     companion object {
         const val FEATURE_SHA256_INVOICES = "bitcoin-invoice"
+        const val FEATURE_SHA256_QUOTE = "bitcoin-invoice-quote"
     }
 }
 
@@ -221,6 +225,35 @@ data class BitcoinInvoiceReference(
     val source: String = "",
 )
 
+@Serializable
+data class BitcoinInvoiceQuoteRequest(val request: String)
+
+/**
+ * A firm price for a SHA256 invoice, asked as soon as it is read: the
+ * service's own request, which paying with [maxIncomingSat] then pays without
+ * asking the service again, while it has [minSecondsLeft] of [secondsLeft]
+ * (both by the node's clock, counted from when it answered). [feeSat] is the
+ * service's part of [incomingSat]; [invoiceSecondsLeft], the SHA256 invoice's
+ * time left. From the node's own bridge ([fromOwnBridge]) there is no price.
+ */
+@Serializable
+data class BitcoinInvoiceQuote(
+    val source: String = "",
+    val incomingSat: Long = 0,
+    val feeSat: Long? = null,
+    val maxIncomingSat: Long = 0,
+    val routingFeeLimitSat: Long = 0,
+    val expiresAt: Long = 0,
+    val secondsLeft: Long = 0,
+    val minSecondsLeft: Long = 10,
+    val invoiceExpiresAt: Long? = null,
+    val invoiceSecondsLeft: Long? = null,
+    val serviceLabel: String = "",
+    val reference: BitcoinInvoiceReference? = null,
+) {
+    val fromOwnBridge: Boolean get() = source == OWN_BRIDGE
+}
+
 /** What a pasted or scanned text turned out to be, and how to pay it. */
 @Serializable
 data class PaymentTarget(
@@ -239,6 +272,11 @@ data class PaymentTarget(
     val createdAt: Long? = null,
     val expiresAt: Long? = null,
     val expired: Boolean = false,
+    /**
+     * A SHA256 invoice: the seconds it had left by the node's clock, which
+     * [expiresAt] is read against; null from a dashboard too old to say.
+     */
+    val secondsLeft: Long? = null,
     val ours: Boolean = false,
     val message: String? = null,
     /** Names the reason in [message]: no_service, no_amount, rate, bridge_code, ... */

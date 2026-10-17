@@ -68,6 +68,21 @@ class NodeApi(private val transport: Transport) {
         postJson("/api/v1/lightning/pay", PayRequest.serializer(), req, PayResponse.serializer(), timeout = 120)
 
     /**
+     * A firm price for a SHA256 invoice: the node asks the service for its
+     * request (over Tor when it is an onion) and the market rate, so give it
+     * a minute and a half. Nothing is paid. A dashboard without it answers
+     * 404 (see [BootstrapResponse.quotesSha256Invoices]).
+     */
+    suspend fun quoteBitcoinInvoice(request: String): BitcoinInvoiceQuote =
+        postJson(
+            "/api/v1/quote/bitcoin-invoice",
+            BitcoinInvoiceQuoteRequest.serializer(),
+            BitcoinInvoiceQuoteRequest(request),
+            BitcoinInvoiceQuote.serializer(),
+            timeout = 90,
+        )
+
+    /**
      * The service holds the payment until it has paid the SHA256 invoice;
      * the node answers "on its way" after a minute and a half, having first
      * asked for the market rate and the service's request (up to about 75

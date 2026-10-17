@@ -6,6 +6,7 @@ import com.paulscode.lightningfork.R
 import com.paulscode.lightningfork.data.AmountUnit
 import com.paulscode.lightningfork.data.SettingsStore
 import com.paulscode.lightningfork.net.ApiException
+import com.paulscode.lightningfork.net.BitcoinInvoiceQuote
 import com.paulscode.lightningfork.net.FeesResponse
 import com.paulscode.lightningfork.net.NodeApi
 import com.paulscode.lightningfork.net.OnchainEstimate
@@ -93,6 +94,21 @@ data class SendUi(
     val alreadyPaid: Boolean = false,
     /** An unfinished payment from more than a day ago: not asked about, which could send it now. */
     val tooOldToCheck: Boolean = false,
+    /**
+     * A SHA256 invoice's firm price, asked for as soon as it was read: what
+     * paying it pays, without asking the service again. Null without one (a
+     * dashboard too old to give it, the node's own bridge, or not yet).
+     */
+    val firmPrice: BitcoinInvoiceQuote? = null,
+    /** When [firmPrice]'s time runs out on the phone's clock (epoch ms). */
+    val firmDeadlineMs: Long? = null,
+    /** The firm price is being asked for. */
+    val quoting: Boolean = false,
+    /** Why there is no firm price, by the node's word, and its code. */
+    val quoteRefusal: UiText? = null,
+    val quoteRefusalCode: String? = null,
+    /** When a SHA256 invoice expires on the phone's clock, by the time the node said it had (epoch ms). */
+    val invoiceDeadlineMs: Long? = null,
 ) {
     /** What will actually be paid: the request, or its on-chain alternative. */
     val active: PaymentTarget?
@@ -113,8 +129,18 @@ data class SendUi(
             if (!t.payable || t.estimate == null) {
                 return SendRules.blockerLabel(t.messageCode ?: t.estimate?.refusalCode)
             }
+            // A firm price refused for a reason trying again can't change;
+            // any other refusal leaves the estimate, and paying asks again.
+            if (quoteRefusalCode != null && !SendRules.retryable(quoteRefusalCode)) {
+                return SendRules.blockerLabel(quoteRefusalCode)
+            }
+            if (quoting) return UiText.of(R.string.send_getting_price)
             return null
         }
+
+    /** Without a firm price, as for a new request. */
+    fun withoutFirmPrice(): SendUi =
+        copy(firmPrice = null, firmDeadlineMs = null, quoting = false, quoteRefusal = null, quoteRefusalCode = null)
 
     /**
      * The amount to send, in sats, if one is known. For a SHA256 invoice,
@@ -123,7 +149,10 @@ data class SendUi(
     val amountSat: Long?
         get() {
             val t = active ?: return null
-            if (t.isBitcoinInvoice) return t.estimate?.let { it.maxIncomingSat + it.routingFeeLimitSat }
+            if (t.isBitcoinInvoice) {
+                firmPrice?.let { return it.maxIncomingSat + it.routingFeeLimitSat }
+                return t.estimate?.let { it.maxIncomingSat + it.routingFeeLimitSat }
+            }
             if (onchain && sendAll) return estimate?.amountSat
             return if (t.amountEditable) Format.parseAmount(amountText, unit)?.takeIf { it > 0 } else t.amountSat
         }
@@ -149,6 +178,7 @@ class SendViewModel(
     val ui: StateFlow<SendUi> = _ui
 
     private var estimateJob: Job? = null
+    private var firmJob: Job? = null
     private var pollJob: Job? = null
     /** An ask made on its own while a SHA256 invoice is on its way. */
     private var quietJob: Job? = null
@@ -205,8 +235,10 @@ class SendViewModel(
         estimateJob?.cancel()
         estimateJob = null
         _ui.update { it.copy(input = input, decoding = true, inputError = null, estimate = null, estimating = false, estimateError = null, reviewNotice = null) }
+        firmJob?.cancel()
         viewModelScope.launch {
             try {
+                val sentAt = System.currentTimeMillis()
                 val target = api.decode(input)
                 when {
                     target.kind == "unsupported" ->
@@ -229,9 +261,11 @@ class SendViewModel(
                                 estimate = null,
                                 estimateError = null,
                                 error = null,
-                            )
+                                invoiceDeadlineMs = SendRules.deadlineMs(sentAt, target.secondsLeft),
+                            ).withoutFirmPrice()
                         }
                         if (target.kind == "onchain") loadFees()
+                        askFirmPrice(target)
                     }
                 }
             } catch (e: ApiException) {
@@ -266,7 +300,87 @@ class SendViewModel(
     fun backToInput() {
         estimateJob?.cancel()
         estimateJob = null
-        _ui.update { it.copy(step = SendStep.Input, target = null, error = null, estimate = null, estimating = false, estimateError = null, reviewNotice = null) }
+        firmJob?.cancel()
+        _ui.update {
+            it.copy(step = SendStep.Input, target = null, error = null, estimate = null, estimating = false, estimateError = null, reviewNotice = null, invoiceDeadlineMs = null)
+                .withoutFirmPrice()
+        }
+    }
+
+    /**
+     * Asks for [t]'s firm price as soon as it is read, so the time the review
+     * takes comes out of nothing the service needs: its request is made now
+     * and kept by the node for paying. [agreed]: the price the user pressed
+     * pay at, which had run out; the new one is paid at once if it costs no
+     * more, else shown for them to agree to.
+     */
+    private fun askFirmPrice(t: PaymentTarget, agreed: BitcoinInvoiceQuote? = null) {
+        if (!SendRules.wantsFirmPrice(t, wallet.state.value.dashboard)) return
+        firmJob?.cancel()
+        _ui.update { it.withoutFirmPrice().copy(quoting = true) }
+        firmJob = viewModelScope.launch {
+            fun current() = _ui.value.target?.request == t.request && _ui.value.step == SendStep.Review
+            var waited = false
+            while (true) {
+                val sentAt = System.currentTimeMillis()
+                try {
+                    val q = api.quoteBitcoinInvoice(t.request)
+                    if (!current()) return@launch
+                    if (q.fromOwnBridge) {
+                        _ui.update { it.copy(quoting = false) }
+                        return@launch
+                    }
+                    _ui.update {
+                        it.copy(
+                            quoting = false,
+                            firmPrice = q,
+                            firmDeadlineMs = SendRules.deadlineMs(sentAt, q.secondsLeft),
+                            invoiceDeadlineMs = listOfNotNull(it.invoiceDeadlineMs, SendRules.deadlineMs(sentAt, q.invoiceSecondsLeft)).minOrNull(),
+                        )
+                    }
+                    if (agreed != null) {
+                        if (SendRules.takesNewPrice(agreed, q)) {
+                            send(requoted = true)
+                        } else {
+                            _ui.update { it.copy(reviewNotice = UiText.of(R.string.send_new_price_higher)) }
+                        }
+                    }
+                    return@launch
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: ApiException) {
+                    if (!current()) return@launch
+                    val wait = e.details?.retryAfterSeconds
+                    if (e.code == SendRules.IN_PROGRESS && wait != null && wait <= MAX_PRICE_WAIT_S && !waited) {
+                        // The service still holds a price that ran out, and
+                        // takes a new request in a moment.
+                        waited = true
+                        delay(wait * 1000)
+                        if (!current()) return@launch
+                        continue
+                    }
+                    if (e.status == 404 && e.code == null) {
+                        // A dashboard that gives no firm price: the estimate
+                        // stands, and paying asks the service.
+                        _ui.update { it.copy(quoting = false) }
+                    } else {
+                        _ui.update {
+                            it.copy(
+                                quoting = false,
+                                quoteRefusal = SendRules.refusalText(e.code) ?: UiText.raw(e.message),
+                                quoteRefusalCode = e.code ?: REFUSED_CODE,
+                            )
+                        }
+                    }
+                    return@launch
+                } catch (e: Exception) {
+                    // Not answered: the estimate stands, and paying asks the
+                    // service then.
+                    if (current()) _ui.update { it.copy(quoting = false) }
+                    return@launch
+                }
+            }
+        }
     }
 
     fun choosePayOnchain(onchain: Boolean) {
@@ -361,8 +475,7 @@ class SendViewModel(
         val t = s.active ?: return UiText.of(R.string.send_blocker_nothing)
         val w = wallet.state.value.wallet
         // Expiry by the clock now, not when the request was read.
-        val expiresAt = t.expiresAt
-        if (t.expired || (expiresAt != null && expiresAt > 0 && expiresAt <= System.currentTimeMillis() / 1000)) {
+        if (SendRules.expired(s, System.currentTimeMillis())) {
             return UiText.of(R.string.send_blocker_expired)
         }
         s.bitcoinInvoiceBlocker?.let { return it }
@@ -384,11 +497,22 @@ class SendViewModel(
         return null
     }
 
-    fun send() {
+    fun send() = send(requoted = false)
+
+    /** [requoted]: the firm price was asked for anew on this tap already. */
+    private fun send(requoted: Boolean) {
         val s = _ui.value
         // One send per tap: a second tap while it runs does nothing.
         if (s.step != SendStep.Review) return
         if (blocker(s) != null) return
+        val t = s.active
+        val firm = s.firmPrice
+        if (!requoted && t != null && t.isBitcoinInvoice && firm != null && !SendRules.firmPriceHolds(s, System.currentTimeMillis())) {
+            // Too little left of the price to pay it as it is: a new one
+            // first, once.
+            askFirmPrice(t, agreed = firm)
+            return
+        }
         val pending = SendRules.pendingFor(s, requestId, System.currentTimeMillis()) ?: return
         execute(pending)
     }
@@ -581,8 +705,10 @@ class SendViewModel(
      */
     private fun reprice(request: String, notice: String?) {
         _ui.update { it.copy(step = SendStep.Sending, repricing = true, error = null, uncertain = false, onItsWay = false) }
+        firmJob?.cancel()
         viewModelScope.launch {
             try {
+                val sentAt = System.currentTimeMillis()
                 val target = api.decode(request)
                 if (!target.isBitcoinInvoice) {
                     failRepricing(notice, target.message?.let(UiText::raw) ?: UiText.of(R.string.send_cant_pay_from_wallet))
@@ -597,8 +723,10 @@ class SendViewModel(
                         payOnchain = false,
                         error = null,
                         reviewNotice = notice?.let(UiText::raw),
-                    )
+                        invoiceDeadlineMs = SendRules.deadlineMs(sentAt, target.secondsLeft),
+                    ).withoutFirmPrice()
                 }
+                askFirmPrice(target)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -623,7 +751,7 @@ class SendViewModel(
 
     /** The node's own words, or the app's when it said the payment failed. */
     private fun errorText(e: ApiException): UiText =
-        if (e.code == PAYMENT_FAILED_CODE) UiText.of(R.string.send_payment_failed) else UiText.raw(e.message)
+        if (e.code == PAYMENT_FAILED_CODE) UiText.of(R.string.send_payment_failed) else SendRules.refusalText(e.code) ?: UiText.raw(e.message)
 
     private fun keyText(e: com.paulscode.lightningfork.net.KeyUnavailableException): UiText =
         UiText.of(if (e.lost) R.string.app_key_lost else R.string.app_key_unavailable)
@@ -664,6 +792,12 @@ class SendViewModel(
     private companion object {
         const val POLL_EVERY_MS = 8_000L
         const val POLL_FOR_MS = 15 * 60_000L
+
+        /** The longest to wait for the service to let go of a price that ran out before asking anew. */
+        const val MAX_PRICE_WAIT_S = 15L
+
+        /** A refusal of a firm price that came without a code (the app's own name for it). */
+        const val REFUSED_CODE = "refused"
 
         /** The app's own word for a payment the node says failed; shown as send_payment_failed. */
         const val PAYMENT_FAILED = "The payment failed."

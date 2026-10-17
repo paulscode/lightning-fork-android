@@ -290,6 +290,10 @@ private fun ReviewStep(ui: SendUi, vm: SendViewModel, wallet: WalletState) {
                     modifier = Modifier.padding(bottom = 16.dp),
                 )
             }
+            // Why the service gave no firm price.
+            if (t.isBitcoinInvoice) {
+                Notice(ui.quoteRefusal.textOrNull(), kind = NoticeKind.Warning, modifier = Modifier.padding(bottom = 16.dp))
+            }
             RecipientCard(t)
             Spacer(Modifier.height(18.dp))
             if (t.isBitcoinInvoice) {
@@ -385,7 +389,7 @@ private fun ReviewStep(ui: SendUi, vm: SendViewModel, wallet: WalletState) {
             } else {
                 AppCard(Modifier.fillMaxWidth(), padding = 16.dp) {
                     InfoRow(stringResource(R.string.send_routing_fee), stringResource(R.string.send_routing_fee_usual))
-                    t.expiresAt?.let { ExpiryRow(it) }
+                    t.expiresAt?.let { ExpiryRow(it * 1000) }
                 }
                 Text(
                     stringResource(R.string.send_lightning_balance, Format.amountWithUnit(wallet.wallet?.lightning?.outboundSat ?: 0, ui.unit)),
@@ -512,14 +516,20 @@ private fun BitcoinInvoiceReview(ui: SendUi, t: PaymentTarget, wallet: WalletSta
         } else if (est != null) {
             Text(stringResource(R.string.send_at_most), style = MaterialTheme.typography.labelMedium, color = TextMuted)
             Spacer(Modifier.height(6.dp))
-            val most = est.maxIncomingSat + est.routingFeeLimitSat
+            // The service's firm price once it has named one, and the routing to it.
+            val firm = ui.firmPrice
+            val most = ui.amountSat ?: (est.maxIncomingSat + est.routingFeeLimitSat)
             AnimatedAmount(most, ui.unit, style = MaterialTheme.typography.displaySmall, color = TextPrimary, coin = Coin.Btcb2)
             Format.fiat(most, wallet.fiatPrice, wallet.fiatCurrency)?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = TextMuted)
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                stringResource(R.string.send_expected, Format.amountWithUnit(est.incomingSat, ui.unit, Coin.Btcb2)),
+                when {
+                    firm != null -> stringResource(R.string.send_firm_price, Format.amountWithUnit(firm.incomingSat, ui.unit, Coin.Btcb2))
+                    ui.quoting -> stringResource(R.string.send_getting_firm_price)
+                    else -> stringResource(R.string.send_expected, Format.amountWithUnit(est.incomingSat, ui.unit, Coin.Btcb2))
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = TextMuted,
             )
@@ -560,8 +570,14 @@ private fun BitcoinInvoiceReview(ui: SendUi, t: PaymentTarget, wallet: WalletSta
                 if (fiat != null) stringResource(R.string.send_amount_with_fiat, amount, fiat) else amount,
             )
         }
-        est?.takeIf { !it.fromOwnBridge }?.let { InfoRow(stringResource(R.string.send_service_fee), stringResource(R.string.send_service_fee_included, Format.amountWithUnit(it.feeSat, ui.unit, Coin.Btcb2))) }
-        t.expiresAt?.let { ExpiryRow(it) }
+        est?.takeIf { !it.fromOwnBridge }?.let {
+            val fee = ui.firmPrice?.feeSat ?: it.feeSat
+            InfoRow(stringResource(R.string.send_service_fee), stringResource(R.string.send_service_fee_included, Format.amountWithUnit(fee, ui.unit, Coin.Btcb2)))
+        }
+        // By the time the node said it had left, counted on this phone: the
+        // two clocks may not agree.
+        (ui.invoiceDeadlineMs ?: t.expiresAt?.let { it * 1000 })?.let { ExpiryRow(it) }
+        if (ui.firmPrice != null) PriceHeldRow(ui)
         val expanded = stringResource(R.string.send_expanded)
         val collapsed = stringResource(R.string.send_collapsed)
         Row(
@@ -586,7 +602,7 @@ private fun BitcoinInvoiceReview(ui: SendUi, t: PaymentTarget, wallet: WalletSta
                     InfoRow(stringResource(R.string.send_rate), stringResource(R.string.send_rate_inverse, Format.inverseRate(est.rate)))
                     InfoRow("", stringResource(R.string.send_rate_direct, Format.rate(est.rate)), valueColor = TextMuted)
                 }
-                val ref = t.reference
+                val ref = ui.firmPrice?.reference ?: t.reference
                 if (ref != null) {
                     InfoRow(
                         stringResource(R.string.send_against_market),
@@ -646,20 +662,42 @@ fun Sha256Explainer(onDismiss: () -> Unit) {
     )
 }
 
+/** A countdown to [expiresAtMs], on the phone's clock. */
 @Composable
-private fun ExpiryRow(expiresAt: Long) {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
-    LaunchedEffect(expiresAt) {
+private fun ExpiryRow(expiresAtMs: Long) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(expiresAtMs) {
         while (true) {
             delay(1000)
-            now = System.currentTimeMillis() / 1000
+            now = System.currentTimeMillis()
         }
     }
-    val left = expiresAt - now
+    val left = (expiresAtMs - now) / 1000
     InfoRow(
         stringResource(R.string.send_expires),
         if (left <= 0) stringResource(R.string.send_expired) else stringResource(R.string.send_expires_in, Format.countdown(left)),
         valueColor = if (left < 120) Warning else TextPrimary,
+    )
+}
+
+/**
+ * How long the service's firm price can still be paid as it is; past that,
+ * paying asks for a new one first.
+ */
+@Composable
+private fun PriceHeldRow(ui: SendUi) {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(ui.firmDeadlineMs) {
+        while (true) {
+            delay(1000)
+            now = System.currentTimeMillis()
+        }
+    }
+    val left = SendRules.firmSecondsLeft(ui, now) ?: return
+    InfoRow(
+        stringResource(R.string.send_price_held),
+        if (left <= 0) stringResource(R.string.send_price_new_on_pay) else stringResource(R.string.send_price_held_for, Format.countdown(left)),
+        valueColor = if (left < 10) Warning else TextPrimary,
     )
 }
 

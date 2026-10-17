@@ -3,6 +3,8 @@ package com.paulscode.lightningfork.ui.send
 import com.paulscode.lightningfork.R
 import com.paulscode.lightningfork.net.ApiException
 import com.paulscode.lightningfork.net.BitcoinInvoicePayRequest
+import com.paulscode.lightningfork.net.BitcoinInvoiceQuote
+import com.paulscode.lightningfork.net.BootstrapResponse
 import com.paulscode.lightningfork.net.OnchainSendRequest
 import com.paulscode.lightningfork.net.PayRequest
 import com.paulscode.lightningfork.net.PaymentTarget
@@ -31,18 +33,22 @@ object SendRules {
                 feeSat = s.estimate?.feeSat ?: 0,
                 startedAtMs = nowMs,
             )
-            // The node holds the payment to the service's ceiling; kept on
-            // the phone is the most it can cost, as the review showed it
-            // (that ceiling and the routing to the service).
+            // The node holds the payment to the service's ceiling (its firm
+            // price, when there is one); kept on the phone is the most it can
+            // cost, as the review showed it (that ceiling and the routing to
+            // the service).
             t.isBitcoinInvoice -> {
                 val est = t.estimate ?: return null
+                val firm = s.firmPrice
+                val ceiling = firm?.maxIncomingSat ?: est.maxIncomingSat
+                val routing = firm?.routingFeeLimitSat ?: est.routingFeeLimitSat
                 PendingSend(
                     bitcoinInvoice = BitcoinInvoicePayRequest(
                         request = t.request,
-                        maxIncomingSat = est.maxIncomingSat,
+                        maxIncomingSat = ceiling,
                         requestId = requestId,
                     ),
-                    amountSat = est.maxIncomingSat + est.routingFeeLimitSat,
+                    amountSat = ceiling + routing,
                     bitcoinAmountSat = t.amountSat,
                     fromOwnBridge = est.fromOwnBridge,
                     startedAtMs = nowMs,
@@ -123,6 +129,73 @@ object SendRules {
     fun paysFromOwnBridge(t: PaymentTarget): Boolean =
         t.isBitcoinInvoice && t.estimate?.fromOwnBridge == true
 
+    /**
+     * Whether to ask for a firm price for [t] as soon as it is read: a SHA256
+     * invoice the service would pay, from a dashboard that gives one (or one
+     * not heard from yet: one that does not answers 404, and the estimate
+     * stands).
+     */
+    fun wantsFirmPrice(t: PaymentTarget, dashboard: BootstrapResponse?): Boolean =
+        t.isBitcoinInvoice && t.payable && t.estimate != null && !t.estimate.fromOwnBridge &&
+            (dashboard == null || dashboard.quotesSha256Invoices)
+
+    /**
+     * When [secondsLeft], as the node counted it, runs out on the phone's
+     * clock: from when the question was sent, so never later than by the
+     * node's, whatever the two clocks say.
+     */
+    fun deadlineMs(sentAtMs: Long, secondsLeft: Long?): Long? = secondsLeft?.let { sentAtMs + it * 1000 }
+
+    /**
+     * Whether [s]'s firm price can still be paid as it is: the node pays the
+     * service's request only with [BitcoinInvoiceQuote.minSecondsLeft] of it
+     * left. Past that a new price is asked for first.
+     */
+    fun firmPriceHolds(s: SendUi, nowMs: Long): Boolean {
+        val firm = s.firmPrice ?: return false
+        val deadline = s.firmDeadlineMs ?: return false
+        return deadline - nowMs >= firm.minSecondsLeft * 1000
+    }
+
+    /** The seconds [s]'s firm price can still be paid in, or null without one. */
+    fun firmSecondsLeft(s: SendUi, nowMs: Long): Long? {
+        val firm = s.firmPrice ?: return null
+        val deadline = s.firmDeadlineMs ?: return null
+        return ((deadline - firm.minSecondsLeft * 1000 - nowMs) / 1000).coerceAtLeast(0)
+    }
+
+    /**
+     * Whether a new firm price, asked for when the user pressed pay after the
+     * last ran out, is paid at once: only when it costs no more than the one
+     * they agreed to. Otherwise it is shown for them to agree to.
+     */
+    fun takesNewPrice(agreed: BitcoinInvoiceQuote, fresh: BitcoinInvoiceQuote): Boolean =
+        fresh.maxIncomingSat + fresh.routingFeeLimitSat <= agreed.maxIncomingSat + agreed.routingFeeLimitSat
+
+    /**
+     * Whether what [s] is about to pay has expired by now: a SHA256 invoice by
+     * the time it had left by the node's clock, when the node said; else by
+     * its expiry on the phone's clock.
+     */
+    fun expired(s: SendUi, nowMs: Long): Boolean {
+        val t = s.active ?: return false
+        if (t.expired) return true
+        val deadline = s.invoiceDeadlineMs.takeIf { t.isBitcoinInvoice }
+        if (deadline != null) return deadline <= nowMs
+        val expiresAt = t.expiresAt
+        return expiresAt != null && expiresAt > 0 && expiresAt <= nowMs / 1000
+    }
+
+    /**
+     * The app's own sentence for a refusal whose [code] it explains itself,
+     * or null to show the node's: an older dashboard's words for these do
+     * not say what to do.
+     */
+    fun refusalText(code: String?): UiText? = when (code) {
+        EXPIRES_SOON -> UiText.of(R.string.send_expires_too_soon)
+        else -> null
+    }
+
     /** A sentence on where to fix what [code] says, or null. */
     fun dashboardHint(code: String?): UiText? =
         if (code in FIXED_IN_DASHBOARD) UiText.of(R.string.send_hint_dashboard) else null
@@ -142,6 +215,7 @@ object SendRules {
             "reference_unavailable" -> R.string.send_blocker_no_market_rate
             "own_bridge_not_ready" -> R.string.send_blocker_own_bridge_not_ready
             "own_bridge_no_liquidity" -> R.string.send_blocker_own_bridge_no_liquidity
+            EXPIRES_SOON -> R.string.send_blocker_expires_soon
             "unreachable", "unavailable", "internal", "invalid_response", "tor_required", "cert_mismatch", "not_authorized" ->
                 R.string.send_blocker_service_unusable
             null -> R.string.send_blocker_cant_pay_now
@@ -153,6 +227,8 @@ object SendRules {
         "already_paid", "needs_operator", "invalid_hold_invoice", "hold_too_long",
         "no_service", "no_amount", "not_bitcoin_invoice", "tor_required", "cert_mismatch",
         "not_authorized", "wrong_node", "unsupported_version",
+        // Only a new invoice can be paid.
+        EXPIRES_SOON,
     )
     private val FIXED_IN_DASHBOARD = setOf("no_service", "own_bridge_no_liquidity", "tor_required", "cert_mismatch", "not_authorized", "rate", "wrong_node", "unsupported_version")
 
@@ -164,6 +240,12 @@ object SendRules {
 
     /** The node knows the payment is under way, not merely unsure. */
     const val ON_ITS_WAY = "on_its_way"
+
+    /** The service can't pay an invoice with this little time left: ask for a new one. */
+    const val EXPIRES_SOON = "expires_soon"
+
+    /** The service still holds an earlier price for the invoice; `retryAfterSeconds` says how long. */
+    const val IN_PROGRESS = "in_progress"
 
     /** Paid already, by this node or not: nothing to try again. */
     const val ALREADY_PAID = "already_paid"

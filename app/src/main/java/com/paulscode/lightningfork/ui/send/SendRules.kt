@@ -177,13 +177,40 @@ object SendRules {
     /**
      * What pressing pay does with [s]'s firm price: pays it while it holds;
      * else asks for a new one, once ([requoted]: already asked on this
-     * press), after which one that does not hold either is not paid.
+     * press), after which one that does not hold either is not paid. Not
+     * asked for at all when the invoice would be too near its end by then
+     * (see [canGetNewPrice]).
      */
     fun firmPriceStep(s: SendUi, nowMs: Long, requoted: Boolean): FirmPriceStep {
         val t = s.active
         if (t == null || !t.isBitcoinInvoice || s.firmPrice == null || firmPriceHolds(s, nowMs)) return FirmPriceStep.Pay
-        return if (requoted) FirmPriceStep.TooSoon else FirmPriceStep.Requote
+        if (requoted || !canGetNewPrice(s, nowMs)) return FirmPriceStep.TooSoon
+        return FirmPriceStep.Requote
     }
+
+    /**
+     * When the service lets go of [s]'s firm price, on the phone's clock: it
+     * turns down a new one for the same invoice until then.
+     */
+    fun firmPriceLapsesAtMs(s: SendUi): Long? = s.firmDeadlineMs?.let { it + QUOTE_END_S * 1000 }
+
+    /**
+     * Whether a new price can still be had for [s]'s invoice: one can be
+     * asked for once the service has let go of the one held, and the service
+     * quotes only an invoice with [SERVICE_FLOOR_S] left.
+     */
+    fun canGetNewPrice(s: SendUi, nowMs: Long): Boolean {
+        val invoice = s.invoiceDeadlineMs ?: return true
+        val lapse = maxOf(firmPriceLapsesAtMs(s) ?: nowMs, nowMs)
+        return invoice - lapse >= SERVICE_FLOOR_S * 1000
+    }
+
+    /**
+     * Whether [fresh], the answer to asking for a new price, is the one
+     * already held: the node gives the same request again while it has time
+     * left by its own count.
+     */
+    fun sameQuote(held: BitcoinInvoiceQuote, fresh: BitcoinInvoiceQuote): Boolean = held.expiresAt == fresh.expiresAt
 
     /**
      * Whether a new firm price, asked for when the user pressed pay after the
@@ -268,6 +295,18 @@ object SendRules {
      * Tor.
      */
     const val PAY_ALLOWANCE_S = 5L
+
+    /**
+     * How long after its time runs out the service may still hold a price
+     * (the dashboard's own margin for it): a new one is asked for after.
+     */
+    const val QUOTE_END_S = 5L
+
+    /**
+     * The least time an invoice must have left for the service to quote it:
+     * a bridge's default. A bridge set higher says so itself (expires_soon).
+     */
+    const val SERVICE_FLOOR_S = 20L
 
     /** The service can't pay an invoice with this little time left: ask for a new one. */
     const val EXPIRES_SOON = "expires_soon"

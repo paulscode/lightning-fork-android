@@ -108,6 +108,40 @@ class FirmPriceTest {
         assertEquals(FirmPriceStep.Pay, SendRules.firmPriceStep(SendUi(target = shop), 99_000, requoted = false))
     }
 
+    @Test fun a_new_price_is_not_asked_for_when_the_invoice_would_be_too_near_its_end() {
+        // The price held lapses at the service at 41 000 ms (36 000 and its
+        // five seconds' margin); the service quotes an invoice with 20 s left.
+        val held = SendUi(target = shop, firmPrice = quote, firmDeadlineMs = 36_000)
+        assertEquals(41_000L, SendRules.firmPriceLapsesAtMs(held))
+        val long = held.copy(invoiceDeadlineMs = 61_000)
+        assertTrue(SendRules.canGetNewPrice(long, 22_000))
+        assertEquals(FirmPriceStep.Requote, SendRules.firmPriceStep(long, 22_000, requoted = false))
+        val short = held.copy(invoiceDeadlineMs = 60_999)
+        assertFalse(SendRules.canGetNewPrice(short, 22_000))
+        assertEquals(FirmPriceStep.TooSoon, SendRules.firmPriceStep(short, 22_000, requoted = false))
+        // Long lapsed: counted from now.
+        assertTrue(SendRules.canGetNewPrice(long.copy(invoiceDeadlineMs = 120_000), 100_000))
+        assertFalse(SendRules.canGetNewPrice(long.copy(invoiceDeadlineMs = 119_999), 100_000))
+        // Without the invoice's time from the node, the service decides.
+        assertTrue(SendRules.canGetNewPrice(held, 22_000))
+    }
+
+    @Test fun the_price_held_given_again_is_not_a_new_one() {
+        // The node gives its request again while it has ten seconds by its
+        // count, with less time left: the same price, not a new one.
+        assertTrue(SendRules.sameQuote(quote, quote.copy(secondsLeft = 12)))
+        assertFalse(SendRules.sameQuote(quote, quote.copy(expiresAt = quote.expiresAt + 60, secondsLeft = 60)))
+    }
+
+    @Test fun too_near_its_end_takes_the_price_away_and_stops_the_button() {
+        val s = SendUi(target = shop, firmPrice = quote, firmDeadlineMs = 36_000, invoiceDeadlineMs = 50_000).expiresTooSoon()
+        assertNull(s.firmPrice)
+        assertNull(s.firmDeadlineMs)
+        assertEquals(SendRules.EXPIRES_SOON, s.quoteRefusalCode)
+        assertEquals(UiText.of(R.string.send_expires_too_soon), s.quoteRefusal)
+        assertEquals(UiText.of(R.string.send_blocker_expires_soon), s.bitcoinInvoiceBlocker)
+    }
+
     @Test fun a_new_price_after_one_ran_out_is_paid_at_once_only_if_no_dearer() {
         assertTrue(SendRules.takesNewPrice(quote, quote))
         assertTrue(SendRules.takesNewPrice(quote, quote.copy(maxIncomingSat = 30_900, incomingSat = 30_900)))

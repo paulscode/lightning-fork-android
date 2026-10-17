@@ -143,6 +143,13 @@ data class SendUi(
         copy(firmPrice = null, firmDeadlineMs = null, quoting = false, quoteRefusal = null, quoteRefusalCode = null)
 
     /**
+     * Too near its end to pay through the service, as when the service says
+     * so: no price, and the pay button says why.
+     */
+    fun expiresTooSoon(): SendUi =
+        withoutFirmPrice().copy(quoteRefusalCode = SendRules.EXPIRES_SOON, quoteRefusal = SendRules.refusalText(SendRules.EXPIRES_SOON))
+
+    /**
      * The amount to send, in sats, if one is known. For a SHA256 invoice,
      * the most it can cost here: the service's ceiling and the routing to it.
      */
@@ -317,6 +324,8 @@ class SendViewModel(
     private fun askFirmPrice(t: PaymentTarget, agreed: BitcoinInvoiceQuote? = null) {
         if (!SendRules.wantsFirmPrice(t, wallet.state.value.dashboard)) return
         firmJob?.cancel()
+        // When the service lets go of the price held, for asking anew.
+        val heldLapsesAt = SendRules.firmPriceLapsesAtMs(_ui.value)
         _ui.update { it.withoutFirmPrice().copy(quoting = true) }
         firmJob = viewModelScope.launch {
             fun current() = _ui.value.target?.request == t.request && _ui.value.step == SendStep.Review
@@ -330,6 +339,16 @@ class SendViewModel(
                         _ui.update { it.copy(quoting = false) }
                         return@launch
                     }
+                    val same = agreed != null && SendRules.sameQuote(agreed, q)
+                    if (same && !waited && heldLapsesAt != null) {
+                        // The node gave the price held again: it still had
+                        // time by the node's count, if not enough to pay.
+                        // Asked anew once the service has let go of it.
+                        waited = true
+                        delay((heldLapsesAt - System.currentTimeMillis()).coerceIn(0, MAX_LAPSE_WAIT_MS))
+                        if (!current()) return@launch
+                        continue
+                    }
                     _ui.update {
                         it.copy(
                             quoting = false,
@@ -338,7 +357,7 @@ class SendViewModel(
                             invoiceDeadlineMs = listOfNotNull(it.invoiceDeadlineMs, SendRules.deadlineMs(sentAt, q.invoiceSecondsLeft)).minOrNull(),
                         )
                     }
-                    if (agreed != null) {
+                    if (agreed != null && !same) {
                         if (SendRules.takesNewPrice(agreed, q)) {
                             send(requoted = true)
                         } else {
@@ -514,10 +533,10 @@ class SendViewModel(
                 if (t != null && s.firmPrice != null) askFirmPrice(t, agreed = s.firmPrice)
                 return
             }
-            // Even a new price has too little left: the invoice is too
-            // near its end.
+            // No new price can be had in time: the invoice is too near its
+            // end.
             FirmPriceStep.TooSoon -> {
-                _ui.update { it.copy(reviewNotice = UiText.of(R.string.send_expires_too_soon)) }
+                _ui.update { it.expiresTooSoon() }
                 return
             }
         }
@@ -803,6 +822,9 @@ class SendViewModel(
 
         /** The longest to wait for the service to let go of a price that ran out before asking anew. */
         const val MAX_PRICE_WAIT_S = 15L
+
+        /** The longest to wait for a price held to lapse (it is asked anew with under 15 s left). */
+        const val MAX_LAPSE_WAIT_MS = 30_000L
 
         /** A refusal of a firm price that came without a code (the app's own name for it). */
         const val REFUSED_CODE = "refused"

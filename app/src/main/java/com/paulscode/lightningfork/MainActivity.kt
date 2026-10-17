@@ -64,9 +64,23 @@ sealed interface Dest {
     data object Licenses : Dest
 }
 
-/** A screen on the stack, owning its view models: they end when it is popped. */
+/** A screen on the stack, owning its view models: they end once it has left the screen. */
 class Entry(val dest: Dest) : ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
+
+    private var sendTaken = false
+
+    /**
+     * What Send was opened for (a link to pay, or a payment to ask about),
+     * given once: a view model made again for this entry (as while it is
+     * drawn leaving) starts empty instead of paying or asking again.
+     */
+    fun takeSend(): Dest.Send {
+        val send = dest as? Dest.Send ?: Dest.Send()
+        if (sendTaken) return Dest.Send()
+        sendTaken = true
+        return send
+    }
 }
 
 /** The back stack, kept across configuration changes. */
@@ -80,11 +94,23 @@ class Navigator : ViewModel() {
         stack.add(Entry(dest))
     }
 
+    /**
+     * Screens off the stack but still drawn, sliding away: their view models
+     * end once they have left ([left]), not while they are still shown,
+     * which would only make new ones.
+     */
+    private val leaving = mutableListOf<Entry>()
+
     fun pop(): Boolean {
         if (stack.size <= 1) return false
         forward = false
-        stack.removeAt(stack.lastIndex).viewModelStore.clear()
+        leaving.add(stack.removeAt(stack.lastIndex))
         return true
+    }
+
+    /** [entry] is no longer drawn: its view models end if it is off the stack. */
+    fun left(entry: Entry) {
+        if (entry !in stack && leaving.remove(entry)) entry.viewModelStore.clear()
     }
 
     /** Pairing's view models, kept across rotation; dropped once paired. */
@@ -100,11 +126,16 @@ class Navigator : ViewModel() {
 
     fun home() {
         forward = false
+        if (stack.size <= 1) return
+        // Only the top one is drawn, sliding away; those under it end now.
+        leaving.add(stack.removeAt(stack.lastIndex))
         while (stack.size > 1) stack.removeAt(stack.lastIndex).viewModelStore.clear()
     }
 
     override fun onCleared() {
         stack.forEach { it.viewModelStore.clear() }
+        leaving.forEach { it.viewModelStore.clear() }
+        leaving.clear()
         pairEntry?.viewModelStore?.clear()
     }
 }
@@ -252,6 +283,8 @@ class MainActivity : FragmentActivity() {
             },
             label = "nav",
         ) { entry ->
+            // Its view models end once it has finished leaving.
+            androidx.compose.runtime.DisposableEffect(entry) { onDispose { nav.left(entry) } }
             CompositionLocalProvider(LocalViewModelStoreOwner provides entry) {
                 when (val dest = entry.dest) {
                     Dest.Home -> HomeScreen(
@@ -275,7 +308,10 @@ class MainActivity : FragmentActivity() {
                     )
                     is Dest.Send -> {
                         val vm: SendViewModel = viewModel(factory = viewModelFactory {
-                            initializer { SendViewModel(container.api, container.wallet, container.settings, dest.prefill, dest.resume) }
+                            initializer {
+                                val send = entry.takeSend()
+                                SendViewModel(container.api, container.wallet, container.settings, send.prefill, send.resume)
+                            }
                         })
                         SendScreen(vm, wallet, startScanning = false, onClose = { nav.pop() })
                     }

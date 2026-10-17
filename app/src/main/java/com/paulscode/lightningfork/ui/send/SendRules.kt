@@ -11,6 +11,16 @@ import com.paulscode.lightningfork.net.PaymentTarget
 import com.paulscode.lightningfork.net.PendingSend
 import com.paulscode.lightningfork.ui.text.UiText
 
+/** What pressing pay does with a SHA256 invoice's firm price. */
+enum class FirmPriceStep {
+    /** Pay it: it holds, or there is none (the estimate is paid). */
+    Pay,
+    /** Ask for a new one first. */
+    Requote,
+    /** A new one was just asked for and does not hold either. */
+    TooSoon,
+}
+
 /** What a send goes out as, and how the node's answer is read: the screen's rules, apart from the screen. */
 object SendRules {
     /**
@@ -154,14 +164,25 @@ object SendRules {
     fun firmPriceHolds(s: SendUi, nowMs: Long): Boolean {
         val firm = s.firmPrice ?: return false
         val deadline = s.firmDeadlineMs ?: return false
-        return deadline - nowMs >= firm.minSecondsLeft * 1000
+        return deadline - nowMs >= (firm.minSecondsLeft + PAY_ALLOWANCE_S) * 1000
     }
 
     /** The seconds [s]'s firm price can still be paid in, or null without one. */
     fun firmSecondsLeft(s: SendUi, nowMs: Long): Long? {
         val firm = s.firmPrice ?: return null
         val deadline = s.firmDeadlineMs ?: return null
-        return ((deadline - firm.minSecondsLeft * 1000 - nowMs) / 1000).coerceAtLeast(0)
+        return ((deadline - (firm.minSecondsLeft + PAY_ALLOWANCE_S) * 1000 - nowMs) / 1000).coerceAtLeast(0)
+    }
+
+    /**
+     * What pressing pay does with [s]'s firm price: pays it while it holds;
+     * else asks for a new one, once ([requoted]: already asked on this
+     * press), after which one that does not hold either is not paid.
+     */
+    fun firmPriceStep(s: SendUi, nowMs: Long, requoted: Boolean): FirmPriceStep {
+        val t = s.active
+        if (t == null || !t.isBitcoinInvoice || s.firmPrice == null || firmPriceHolds(s, nowMs)) return FirmPriceStep.Pay
+        return if (requoted) FirmPriceStep.TooSoon else FirmPriceStep.Requote
     }
 
     /**
@@ -240,6 +261,13 @@ object SendRules {
 
     /** The node knows the payment is under way, not merely unsure. */
     const val ON_ITS_WAY = "on_its_way"
+
+    /**
+     * Seconds beyond the node's own minimum a firm price must have left when
+     * pay is pressed: the time the payment may take to reach the node, over
+     * Tor.
+     */
+    const val PAY_ALLOWANCE_S = 5L
 
     /** The service can't pay an invoice with this little time left: ask for a new one. */
     const val EXPIRES_SOON = "expires_soon"

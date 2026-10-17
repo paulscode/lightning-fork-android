@@ -506,12 +506,20 @@ class SendViewModel(
         if (s.step != SendStep.Review) return
         if (blocker(s) != null) return
         val t = s.active
-        val firm = s.firmPrice
-        if (!requoted && t != null && t.isBitcoinInvoice && firm != null && !SendRules.firmPriceHolds(s, System.currentTimeMillis())) {
+        when (SendRules.firmPriceStep(s, System.currentTimeMillis(), requoted)) {
+            FirmPriceStep.Pay -> {}
             // Too little left of the price to pay it as it is: a new one
             // first, once.
-            askFirmPrice(t, agreed = firm)
-            return
+            FirmPriceStep.Requote -> {
+                if (t != null && s.firmPrice != null) askFirmPrice(t, agreed = s.firmPrice)
+                return
+            }
+            // Even a new price has too little left: the invoice is too
+            // near its end.
+            FirmPriceStep.TooSoon -> {
+                _ui.update { it.copy(reviewNotice = UiText.of(R.string.send_expires_too_soon)) }
+                return
+            }
         }
         val pending = SendRules.pendingFor(s, requestId, System.currentTimeMillis()) ?: return
         execute(pending)

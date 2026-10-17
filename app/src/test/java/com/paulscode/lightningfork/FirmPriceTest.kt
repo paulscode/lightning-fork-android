@@ -4,6 +4,7 @@ import com.paulscode.lightningfork.net.ApiJson
 import com.paulscode.lightningfork.net.BitcoinInvoiceQuote
 import com.paulscode.lightningfork.net.BootstrapResponse
 import com.paulscode.lightningfork.net.PaymentTarget
+import com.paulscode.lightningfork.ui.send.FirmPriceStep
 import com.paulscode.lightningfork.ui.send.SendRules
 import com.paulscode.lightningfork.ui.send.SendUi
 import com.paulscode.lightningfork.ui.text.UiText
@@ -85,13 +86,26 @@ class FirmPriceTest {
         assertEquals(36_000L, SendRules.deadlineMs(1_000, 35))
         assertNull(SendRules.deadlineMs(1_000, null))
         val s = SendUi(target = shop, firmPrice = quote, firmDeadlineMs = 36_000)
-        // Paid as it is while ten seconds of it are left.
-        assertTrue(SendRules.firmPriceHolds(s, 26_000))
-        assertFalse(SendRules.firmPriceHolds(s, 26_001))
-        assertEquals(25L, SendRules.firmSecondsLeft(s, 1_000))
-        assertEquals(0L, SendRules.firmSecondsLeft(s, 30_000))
+        // Paid as it is while the node's ten seconds are left, and five
+        // more for the payment to reach it over Tor.
+        assertEquals(5L, SendRules.PAY_ALLOWANCE_S)
+        assertTrue(SendRules.firmPriceHolds(s, 21_000))
+        assertFalse(SendRules.firmPriceHolds(s, 21_001))
+        assertEquals(20L, SendRules.firmSecondsLeft(s, 1_000))
+        assertEquals(0L, SendRules.firmSecondsLeft(s, 25_000))
         assertFalse(SendRules.firmPriceHolds(SendUi(target = shop), 0))
         assertNull(SendRules.firmSecondsLeft(SendUi(target = shop), 0))
+    }
+
+    @Test fun pressing_pay_pays_a_price_that_holds_and_asks_anew_once() {
+        val s = SendUi(target = shop, firmPrice = quote, firmDeadlineMs = 36_000)
+        assertEquals(FirmPriceStep.Pay, SendRules.firmPriceStep(s, 21_000, requoted = false))
+        assertEquals(FirmPriceStep.Requote, SendRules.firmPriceStep(s, 21_001, requoted = false))
+        // A new price that does not hold either is not paid.
+        assertEquals(FirmPriceStep.TooSoon, SendRules.firmPriceStep(s, 21_001, requoted = true))
+        assertEquals(FirmPriceStep.Pay, SendRules.firmPriceStep(s, 21_000, requoted = true))
+        // Without a firm price, the estimate is paid as before.
+        assertEquals(FirmPriceStep.Pay, SendRules.firmPriceStep(SendUi(target = shop), 99_000, requoted = false))
     }
 
     @Test fun a_new_price_after_one_ran_out_is_paid_at_once_only_if_no_dearer() {

@@ -69,6 +69,18 @@ class Entry(val dest: Dest) : ViewModelStoreOwner {
     override val viewModelStore = ViewModelStore()
 
     private var sendTaken = false
+    private val onLeave = mutableListOf<() -> Unit>()
+
+    /** [action] runs when this screen is taken off the stack, even while it is still drawn leaving. */
+    fun onLeave(action: () -> Unit) {
+        onLeave.add(action)
+    }
+
+    /** Taken off the stack: what its view models do on their own stops now. */
+    fun leave() {
+        onLeave.forEach { it() }
+        onLeave.clear()
+    }
 
     /**
      * What Send was opened for (a link to pay, or a payment to ask about),
@@ -94,6 +106,9 @@ class Navigator : ViewModel() {
         stack.add(Entry(dest))
     }
 
+    /** The screens drawn now ([shown] .. [left]). */
+    private val onDisplay = mutableSetOf<Entry>()
+
     /**
      * Screens off the stack but still drawn, sliding away: their view models
      * end once they have left ([left]), not while they are still shown,
@@ -101,15 +116,32 @@ class Navigator : ViewModel() {
      */
     private val leaving = mutableListOf<Entry>()
 
+    /**
+     * Takes [entry] off the stack: its view models end now, or once it has
+     * left the screen if it is drawn. Either way it stops what it does on its
+     * own at once.
+     */
+    private fun remove(entry: Entry) {
+        stack.remove(entry)
+        entry.leave()
+        if (entry in onDisplay) leaving.add(entry) else entry.viewModelStore.clear()
+    }
+
     fun pop(): Boolean {
         if (stack.size <= 1) return false
         forward = false
-        leaving.add(stack.removeAt(stack.lastIndex))
+        remove(stack.last())
         return true
+    }
+
+    /** [entry] is drawn. */
+    fun shown(entry: Entry) {
+        onDisplay.add(entry)
     }
 
     /** [entry] is no longer drawn: its view models end if it is off the stack. */
     fun left(entry: Entry) {
+        onDisplay.remove(entry)
         if (entry !in stack && leaving.remove(entry)) entry.viewModelStore.clear()
     }
 
@@ -126,10 +158,9 @@ class Navigator : ViewModel() {
 
     fun home() {
         forward = false
-        if (stack.size <= 1) return
-        // Only the top one is drawn, sliding away; those under it end now.
-        leaving.add(stack.removeAt(stack.lastIndex))
-        while (stack.size > 1) stack.removeAt(stack.lastIndex).viewModelStore.clear()
+        // Those not drawn (all but the top one, or all of them while another
+        // screen replaces the navigation) end at once.
+        while (stack.size > 1) remove(stack.last())
     }
 
     override fun onCleared() {
@@ -284,7 +315,10 @@ class MainActivity : FragmentActivity() {
             label = "nav",
         ) { entry ->
             // Its view models end once it has finished leaving.
-            androidx.compose.runtime.DisposableEffect(entry) { onDispose { nav.left(entry) } }
+            androidx.compose.runtime.DisposableEffect(entry) {
+                nav.shown(entry)
+                onDispose { nav.left(entry) }
+            }
             CompositionLocalProvider(LocalViewModelStoreOwner provides entry) {
                 when (val dest = entry.dest) {
                     Dest.Home -> HomeScreen(
@@ -311,6 +345,7 @@ class MainActivity : FragmentActivity() {
                             initializer {
                                 val send = entry.takeSend()
                                 SendViewModel(container.api, container.wallet, container.settings, send.prefill, send.resume)
+                                    .also { v -> entry.onLeave(v::leave) }
                             }
                         })
                         SendScreen(vm, wallet, startScanning = false, onClose = { nav.pop() })

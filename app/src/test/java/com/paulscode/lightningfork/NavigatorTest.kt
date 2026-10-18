@@ -39,6 +39,7 @@ class NavigatorTest {
         val nav = Navigator()
         nav.push(Dest.Send(prefill = "lightning:lnbc1"))
         val send = nav.stack.last()
+        nav.shown(send)
         val vm = probe(send)
         assertTrue(nav.pop())
         // Still drawn, sliding away: the same view model, not a new one.
@@ -59,6 +60,7 @@ class NavigatorTest {
         val hidden = probe(nav.stack.last())
         nav.push(Dest.Send())
         val top = nav.stack.last()
+        nav.shown(top)
         val shown = probe(top)
         nav.home()
         assertEquals(1, nav.stack.size)
@@ -66,5 +68,50 @@ class NavigatorTest {
         assertFalse(shown.cleared)
         nav.left(top)
         assertTrue(shown.cleared)
+    }
+
+    @Test fun going_home_with_nothing_on_display_ends_every_screen_at_once() {
+        // A link arriving behind the lock screen: nothing is drawn.
+        val nav = Navigator()
+        nav.push(Dest.Send())
+        val vm = probe(nav.stack.last())
+        nav.home()
+        assertTrue(vm.cleared)
+    }
+
+    @Test fun pairing_again_ends_a_send_left_on_the_stack() {
+        // The removed-phone screen replaces the navigation: Send, still on
+        // the stack, is no longer drawn; Pair again goes home, then unpairs.
+        val nav = Navigator()
+        nav.push(Dest.Send(resume = true))
+        val send = nav.stack.last()
+        nav.shown(send)
+        val vm = probe(send)
+        nav.left(send)
+        assertFalse("still on the stack", vm.cleared)
+        nav.home()
+        assertTrue(vm.cleared)
+    }
+
+    @Test fun a_screen_taken_off_the_stack_stops_at_once_even_while_drawn() {
+        val nav = Navigator()
+        nav.push(Dest.Send())
+        val send = nav.stack.last()
+        nav.shown(send)
+        var stopped = 0
+        send.onLeave { stopped++ }
+        nav.pop()
+        assertEquals(1, stopped)
+        // Hidden under the top one when going home, too.
+        nav.push(Dest.Send())
+        val under = nav.stack.last()
+        under.onLeave { stopped++ }
+        nav.push(Dest.Settings)
+        nav.shown(nav.stack.last())
+        nav.home()
+        assertEquals(2, stopped)
+        // Once only.
+        under.leave()
+        assertEquals(2, stopped)
     }
 }

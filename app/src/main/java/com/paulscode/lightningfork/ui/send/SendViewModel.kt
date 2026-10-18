@@ -150,6 +150,12 @@ data class SendUi(
         withoutFirmPrice().copy(quoteRefusalCode = SendRules.EXPIRES_SOON, quoteRefusal = SendRules.refusalText(SendRules.EXPIRES_SOON))
 
     /**
+     * After paying was refused with [code]: too near its end stays so on the
+     * review it goes back to, as when the price was refused; else unchanged.
+     */
+    fun afterPayRefused(code: String?): SendUi = if (code == SendRules.EXPIRES_SOON) expiresTooSoon() else this
+
+    /**
      * The amount to send, in sats, if one is known. For a SHA256 invoice,
      * the most it can cost here: the service's ceiling and the routing to it.
      */
@@ -186,6 +192,8 @@ class SendViewModel(
 
     private var estimateJob: Job? = null
     private var firmJob: Job? = null
+    /** The screen is closing: nothing more is asked or paid on its own. */
+    private var left = false
     private var pollJob: Job? = null
     /** An ask made on its own while a SHA256 invoice is on its way. */
     private var quietJob: Job? = null
@@ -328,7 +336,7 @@ class SendViewModel(
         val heldLapsesAt = SendRules.firmPriceLapsesAtMs(_ui.value)
         _ui.update { it.withoutFirmPrice().copy(quoting = true) }
         firmJob = viewModelScope.launch {
-            fun current() = _ui.value.target?.request == t.request && _ui.value.step == SendStep.Review
+            fun current() = !left && _ui.value.target?.request == t.request && _ui.value.step == SendStep.Review
             var waited = false
             while (true) {
                 val sentAt = System.currentTimeMillis()
@@ -356,6 +364,10 @@ class SendViewModel(
                             firmDeadlineMs = SendRules.deadlineMs(sentAt, q.secondsLeft),
                             invoiceDeadlineMs = listOfNotNull(it.invoiceDeadlineMs, SendRules.deadlineMs(sentAt, q.invoiceSecondsLeft)).minOrNull(),
                         )
+                    }
+                    if (agreed != null && same) {
+                        // Still the old price, after waiting for it to go.
+                        _ui.update { it.copy(reviewNotice = SendRules.requoteNotice(RequoteOutcome.SameAgain)) }
                     }
                     if (agreed != null && !same) {
                         if (SendRules.takesNewPrice(agreed, q)) {
@@ -394,8 +406,12 @@ class SendViewModel(
                     return@launch
                 } catch (e: Exception) {
                     // Not answered: the estimate stands, and paying asks the
-                    // service then.
-                    if (current()) _ui.update { it.copy(quoting = false) }
+                    // service then. Said when pay was pressed.
+                    if (current()) {
+                        _ui.update {
+                            it.copy(quoting = false, reviewNotice = if (agreed != null) SendRules.requoteNotice(RequoteOutcome.Unreachable) else it.reviewNotice)
+                        }
+                    }
                     return@launch
                 }
             }
@@ -522,8 +538,13 @@ class SendViewModel(
     private fun send(requoted: Boolean) {
         val s = _ui.value
         // One send per tap: a second tap while it runs does nothing.
-        if (s.step != SendStep.Review) return
-        if (blocker(s) != null) return
+        if (s.step != SendStep.Review || left) return
+        val blocked = blocker(s)
+        if (blocked != null) {
+            // After a new price came on this press, why it is not paid.
+            if (requoted) _ui.update { it.copy(reviewNotice = blocked) }
+            return
+        }
         val t = s.active
         when (SendRules.firmPriceStep(s, System.currentTimeMillis(), requoted)) {
             FirmPriceStep.Pay -> {}
@@ -639,7 +660,7 @@ class SendViewModel(
                         return@launch
                     }
                     _ui.update {
-                        it.copy(
+                        (if (bitcoin) it.afterPayRefused(e.code) else it).copy(
                             step = SendStep.Failed,
                             error = errorText(e),
                             uncertain = false,
@@ -709,6 +730,7 @@ class SendViewModel(
      * seconds, for a quarter of an hour; Check again stays there for after.
      */
     private fun keepChecking(pending: PendingSend) {
+        if (left) return
         val now = System.currentTimeMillis()
         if (pollJob?.isActive != true && !_ui.value.autoChecking) pollUntilMs = now + POLL_FOR_MS
         if (now >= pollUntilMs) {
@@ -803,6 +825,18 @@ class SendViewModel(
             _ui.update { it.copy(step = SendStep.Review, error = null) }
             send()
         }
+    }
+
+    /**
+     * The screen is closing (taken off the stack, still drawn sliding away):
+     * a price being asked for is dropped, and nothing more is paid or asked
+     * about on its own.
+     */
+    fun leave() {
+        left = true
+        firmJob?.cancel()
+        pollJob?.cancel()
+        quietJob?.cancel()
     }
 
     /** Forget an uncertain send (the user checked their activity). */

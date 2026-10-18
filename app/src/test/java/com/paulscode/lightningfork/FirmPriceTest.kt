@@ -5,6 +5,7 @@ import com.paulscode.lightningfork.net.BitcoinInvoiceQuote
 import com.paulscode.lightningfork.net.BootstrapResponse
 import com.paulscode.lightningfork.net.PaymentTarget
 import com.paulscode.lightningfork.ui.send.FirmPriceStep
+import com.paulscode.lightningfork.ui.send.RequoteOutcome
 import com.paulscode.lightningfork.ui.send.SendRules
 import com.paulscode.lightningfork.ui.send.SendUi
 import com.paulscode.lightningfork.ui.text.UiText
@@ -190,5 +191,20 @@ class FirmPriceTest {
         val text = (0 until nodes.length).map { nodes.item(it) }
             .single { it.attributes.getNamedItem("name").nodeValue == "send_expires_too_soon" }.textContent
         assertEquals("This invoice expires too soon to pay through the service. Ask for a new invoice and pay it right away.", text)
+    }
+
+    @Test fun a_press_that_ends_without_paying_says_why() {
+        assertEquals(UiText.of(R.string.send_price_still_held), SendRules.requoteNotice(RequoteOutcome.SameAgain))
+        assertEquals(UiText.of(R.string.send_new_price_unreachable), SendRules.requoteNotice(RequoteOutcome.Unreachable))
+    }
+
+    @Test fun refused_as_too_soon_when_paying_the_review_stays_stopped() {
+        val s = SendUi(target = shop, firmPrice = quote, firmDeadlineMs = 36_000).afterPayRefused("expires_soon")
+        assertNull(s.firmPrice)
+        assertEquals(UiText.of(R.string.send_blocker_expires_soon), s.bitcoinInvoiceBlocker)
+        // Any other refusal leaves the review as it was.
+        val other = SendUi(target = shop, firmPrice = quote, firmDeadlineMs = 36_000).afterPayRefused("returned")
+        assertEquals(quote, other.firmPrice)
+        assertNull(other.bitcoinInvoiceBlocker)
     }
 }

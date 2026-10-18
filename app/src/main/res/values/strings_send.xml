@@ -113,6 +113,8 @@
     <!-- %1$s: a countdown such as 0:25. -->
     <string name="send_price_held_for">for %1$s</string>
     <string name="send_price_new_on_pay">New price when you pay</string>
+    <string name="send_price_still_held">The service is still holding its last price. Press pay again in a few seconds.</string>
+    <string name="send_new_price_unreachable">Couldn\'t reach your node for a new price. Press pay to try again.</string>
     <string name="send_new_price_higher">The price ran out, and the service\'s new price is higher. Check it and pay again.</string>
     <!-- %1$s: the least; %2$s: the most, with its unit. -->
     <string name="send_service_pays_range">%1$s to %2$s</string>

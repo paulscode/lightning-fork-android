@@ -11,6 +11,9 @@ import com.paulscode.lightningfork.net.PaymentTarget
 import com.paulscode.lightningfork.net.PendingSend
 import com.paulscode.lightningfork.ui.text.UiText
 
+/** A new price asked for on pressing pay, that did not come. */
+enum class RequoteOutcome { SameAgain, Unreachable }
+
 /** What pressing pay does with a SHA256 invoice's firm price. */
 enum class FirmPriceStep {
     /** Pay it: it holds, or there is none (the estimate is paid). */
@@ -243,6 +246,17 @@ object SendRules {
         EXPIRES_SOON -> UiText.of(R.string.send_expires_too_soon)
         else -> null
     }
+
+    /**
+     * Why pressing pay ended without paying, when a new price was asked for
+     * and did not come: the same price again, or no answer.
+     */
+    fun requoteNotice(outcome: RequoteOutcome): UiText = UiText.of(
+        when (outcome) {
+            RequoteOutcome.SameAgain -> R.string.send_price_still_held
+            RequoteOutcome.Unreachable -> R.string.send_new_price_unreachable
+        },
+    )
 
     /** A sentence on where to fix what [code] says, or null. */
     fun dashboardHint(code: String?): UiText? =

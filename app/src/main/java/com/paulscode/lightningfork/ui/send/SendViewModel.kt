@@ -354,6 +354,9 @@ class SendViewModel(
                         // Asked anew once the service has let go of it.
                         waited = true
                         delay((heldLapsesAt - System.currentTimeMillis()).coerceIn(0, MAX_LAPSE_WAIT_MS))
+                        // Not from the background, whose connections the
+                        // phone drops: asked once the app is back.
+                        wallet.foreground.first { it }
                         if (!current()) return@launch
                         continue
                     }

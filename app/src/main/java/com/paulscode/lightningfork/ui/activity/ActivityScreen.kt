@@ -226,7 +226,7 @@ private fun ActivityRow(item: ActivityItem, unit: AmountUnit) {
                 if (bitcoin?.source == com.paulscode.lightningfork.net.OWN_BRIDGE) {
                     Text(stringResource(R.string.activityscreen_from_your_bridge), style = MaterialTheme.typography.bodySmall, color = TextFaint)
                 } else if (bitcoin != null) {
-                    Text(stringResource(R.string.activityscreen_paid, Format.amountWithUnit(bitcoin.amountSat, unit, Coin.Sha256)), style = MaterialTheme.typography.bodySmall, color = TextFaint)
+                    Text(ActivityLabels.sha256Amount(item, Format.amountWithUnit(bitcoin.amountSat, unit, Coin.Sha256)).text(), style = MaterialTheme.typography.bodySmall, color = TextFaint)
                 } else if (!incoming && item.feeSat > 0) {
                     Text(stringResource(R.string.activityscreen_fee, Format.amountWithUnit(item.feeSat, unit)), style = MaterialTheme.typography.bodySmall, color = TextFaint)
                 }
@@ -247,7 +247,7 @@ private fun BitcoinInvoiceDetails(item: ActivityItem, unit: AmountUnit) {
     Column(Modifier.fillMaxWidth().padding(start = 54.dp, bottom = 12.dp)) {
         val about = bitcoin.description.ifBlank { item.description }
         if (about.isNotBlank()) InfoRow(stringResource(R.string.activityscreen_description), about)
-        InfoRow(stringResource(R.string.activityscreen_paid_on_sha256), Format.amountWithUnit(bitcoin.amountSat, unit, Coin.Sha256))
+        InfoRow(ActivityLabels.sha256AmountLabel(item).text(), Format.amountWithUnit(bitcoin.amountSat, unit, Coin.Sha256))
         InfoRow(stringResource(R.string.activityscreen_cost), Format.amountWithUnit(item.amountSat, unit, Coin.Btcb2))
         if (item.feeSat > 0) InfoRow(stringResource(R.string.activityscreen_routing_fee), Format.amountWithUnit(item.feeSat, unit, Coin.Btcb2))
         InfoRow(stringResource(R.string.activityscreen_total), Format.amountWithUnit(item.amountSat + item.feeSat, unit, Coin.Btcb2), emphasize = true)

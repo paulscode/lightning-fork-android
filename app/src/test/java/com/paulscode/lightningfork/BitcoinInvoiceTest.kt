@@ -383,4 +383,24 @@ class BitcoinInvoiceTest {
         assertEquals("own_bridge", r.bitcoinInvoice!!.source)
         assertEquals(3L, r.bitcoinInvoice!!.sha256FeeSat)
     }
+
+    @Test fun only_a_paid_sha256_invoice_reads_as_paid() {
+        val r = ApiJson.decodeFromString(
+            ActivityResponse.serializer(),
+            """{"items":[{"id":"pay:9f","kind":"lightning","direction":"out","amountSat":31000,"feeSat":0,"timestamp":1790912000,"status":"failed","description":"A burger","reference":"9f","bitcoinInvoice":{"amountSat":9000,"description":"A burger","serviceLabel":"Example service","state":"returned"}}]}""",
+        )
+        val returned = r.items.single()
+        assertFalse(ActivityLabels.paidOnSha256(returned))
+        assertEquals(UiText.of(R.string.activityscreen_invoice_for, "9,000 sats"), ActivityLabels.sha256Amount(returned, "9,000 sats"))
+        assertEquals(UiText.of(R.string.activityscreen_invoice_amount_sha256), ActivityLabels.sha256AmountLabel(returned))
+        val pending = returned.copy(status = "pending", bitcoinInvoice = returned.bitcoinInvoice!!.copy(state = "pending"))
+        assertFalse(ActivityLabels.paidOnSha256(pending))
+        val paid = returned.copy(status = "complete", bitcoinInvoice = returned.bitcoinInvoice!!.copy(state = "paid"))
+        assertTrue(ActivityLabels.paidOnSha256(paid))
+        assertEquals(UiText.of(R.string.activityscreen_paid, "9,000 sats"), ActivityLabels.sha256Amount(paid, "9,000 sats"))
+        assertEquals(UiText.of(R.string.activityscreen_paid_on_sha256), ActivityLabels.sha256AmountLabel(paid))
+        // From a dashboard that gives no state: paid when complete.
+        assertTrue(ActivityLabels.paidOnSha256(paid.copy(bitcoinInvoice = paid.bitcoinInvoice!!.copy(state = ""))))
+        assertFalse(ActivityLabels.paidOnSha256(returned.copy(bitcoinInvoice = returned.bitcoinInvoice!!.copy(state = ""))))
+    }
 }

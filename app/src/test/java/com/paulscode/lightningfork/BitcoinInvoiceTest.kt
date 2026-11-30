@@ -25,7 +25,7 @@ import org.junit.Test
 class BitcoinInvoiceTest {
     private val payable = ApiJson.decodeFromString(
         PaymentTarget.serializer(),
-        """{"kind":"bitcoin-invoice","request":"lnbc1500n1pexample","amountSat":150,"amountEditable":false,"description":"A sticker","destination":"02bb","paymentHash":"9f","createdAt":1790912000,"expiresAt":1790915600,"expired":false,"ours":false,"payable":true,"message":null,"estimate":{"incomingSat":30919,"feeSat":307,"maxIncomingSat":31074,"routingFeeLimitSat":310,"rate":0.0049,"spread":0.01,"minSat":100,"maxSat":500000,"serviceLabel":"Example service","open":true},"reference":{"rate":0.004875,"premiumAllowed":0.0638,"premium":0.0048,"withinLimit":true,"source":"Neoxa"}}""",
+        """{"kind":"bitcoin-invoice","request":"lnbc1500n1pexample","amountSat":150,"amountEditable":false,"description":"A sticker","destination":"02bb","paymentHash":"9f","createdAt":1790912000,"expiresAt":1790915600,"expired":false,"ours":false,"payable":true,"message":null,"estimate":{"incomingSat":30919,"feeSat":307,"maxIncomingSat":31074,"routingFeeLimitSat":310,"rate":0.0049,"spread":0.01,"minSat":100,"maxSat":500000,"serviceLabel":"Example service","open":true},"reference":{"rate":0.004875,"premiumAllowed":0.0638,"premium":0.0048,"withinLimit":true,"source":"NonKYC"}}""",
     )
 
     private val notSetUp = ApiJson.decodeFromString(
@@ -47,7 +47,7 @@ class BitcoinInvoiceTest {
         assertEquals(0.0049, est.rate, 0.0)
         assertEquals("Example service", est.serviceLabel)
         assertEquals(0.0638, payable.reference!!.premiumAllowed, 0.0)
-        assertEquals("Neoxa", payable.reference!!.source)
+        assertEquals("NonKYC", payable.reference!!.source)
         assertNull(payable.referenceError)
     }
 

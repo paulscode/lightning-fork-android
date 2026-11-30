@@ -30,7 +30,7 @@ class FirmPriceTest {
 
     private val quote = ApiJson.decodeFromString(
         BitcoinInvoiceQuote.serializer(),
-        """{"source":"service","incomingSat":30950,"feeSat":310,"maxIncomingSat":30950,"routingFeeLimitSat":310,"expiresAt":1790912050,"secondsLeft":35,"minSecondsLeft":10,"invoiceExpiresAt":1790912060,"invoiceSecondsLeft":45,"serviceLabel":"Example service","reference":{"rate":0.004875,"premium":0.0058,"premiumAllowed":0.0638,"serviceWidening":0,"withinLimit":true,"source":"Neoxa"}}""",
+        """{"source":"service","incomingSat":30950,"feeSat":310,"maxIncomingSat":30950,"routingFeeLimitSat":310,"expiresAt":1790912050,"secondsLeft":35,"minSecondsLeft":10,"invoiceExpiresAt":1790912060,"invoiceSecondsLeft":45,"serviceLabel":"Example service","reference":{"rate":0.004875,"premium":0.0058,"premiumAllowed":0.0638,"serviceWidening":0,"withinLimit":true,"source":"NonKYC"}}""",
     )
 
     private fun boot(vararg features: String) = ApiJson.decodeFromString(
@@ -45,7 +45,7 @@ class FirmPriceTest {
         assertEquals(10L, quote.minSecondsLeft)
         assertEquals(45L, quote.invoiceSecondsLeft)
         assertEquals(310L, quote.feeSat)
-        assertEquals("Neoxa", quote.reference!!.source)
+        assertEquals("NonKYC", quote.reference!!.source)
         assertFalse(quote.fromOwnBridge)
         val own = ApiJson.decodeFromString(BitcoinInvoiceQuote.serializer(), """{"source":"own_bridge","maxIncomingSat":0,"invoiceExpiresAt":1,"invoiceSecondsLeft":45}""")
         assertTrue(own.fromOwnBridge)

@@ -110,9 +110,19 @@ class SettingsStore(context: Context) {
                 .putString("ca_pem", v.caPem)
                 .putString("ca_sha256", v.caSha256)
                 .apply()
+            endpointsFlow.value = v
         }
+
+    /**
+     * [endpoints] as they change, for a screen open while the node's
+     * addresses are refreshed (an onion address it gained, say).
+     */
+    val endpointsFlow = kotlinx.coroutines.flow.MutableStateFlow(endpoints)
 
     val isPaired: Boolean get() = prefs.contains("server_id")
 
-    fun clear() = prefs.edit().clear().apply()
+    fun clear() {
+        prefs.edit().clear().apply()
+        endpointsFlow.value = endpoints
+    }
 }

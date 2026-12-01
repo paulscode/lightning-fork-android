@@ -81,7 +81,9 @@ fun SettingsScreen(
     val route by container.transport.route.collectAsState()
     val torStatus by container.tor.status.collectAsState()
     val torProgress by container.tor.progress.collectAsState()
-    val endpoints = settings.endpoints
+    // Followed, not read once: the node's addresses are refreshed while the
+    // screen is open, and "Away from home" must say what holds now.
+    val endpoints by settings.endpointsFlow.collectAsState()
 
     Column(Modifier.fillMaxSize().background(Page).statusBarsPadding().navigationBarsPadding()) {
         TopBar(stringResource(R.string.settings_title), onBack = onClose)

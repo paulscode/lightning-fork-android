@@ -38,7 +38,7 @@
     <string name="send_amount">Amount</string>
     <string name="send_working_it_out">Working it out…</string>
     <string name="send_everything">Send everything</string>
-    <string name="send_everything_subtitle">All confirmed on-chain funds, less the fee</string>
+    <string name="send_everything_subtitle">All spendable on-chain funds, less the fee</string>
     <string name="send_payer_note_label">Note to the recipient (optional)</string>
     <string name="send_payer_note_placeholder">Thanks!</string>
     <string name="send_network_fee">Network fee</string>

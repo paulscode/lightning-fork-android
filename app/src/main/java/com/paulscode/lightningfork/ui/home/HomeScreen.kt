@@ -87,6 +87,7 @@ import com.paulscode.lightningfork.ui.theme.TextMuted
 import com.paulscode.lightningfork.ui.theme.TextPrimary
 import com.paulscode.lightningfork.ui.theme.Warning
 import com.paulscode.lightningfork.util.Format
+import com.paulscode.lightningfork.util.Maturity
 import com.paulscode.lightningfork.wallet.Connection
 import com.paulscode.lightningfork.wallet.WalletState
 import kotlinx.coroutines.delay
@@ -171,6 +172,8 @@ fun HomeScreen(
                             if (incoming > 0) add(unconfirmedLine to Warning)
                             val fromChannels = w?.onchain?.fromChannelsSat ?: 0
                             if (fromChannels > 0) add(fromChannelsLine to Warning)
+                            // Mined coins, in no balance until they mature.
+                            Maturity.balanceLine(w?.onchain, unit)?.let { add(it to TextMuted) }
                         },
                     )
                     Spacer(Modifier.height(14.dp))

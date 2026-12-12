@@ -73,6 +73,7 @@ import com.paulscode.lightningfork.ui.text.textOrNull
 import com.paulscode.lightningfork.util.Clipboard
 import com.paulscode.lightningfork.util.Coin
 import com.paulscode.lightningfork.util.Format
+import com.paulscode.lightningfork.util.Maturity
 import kotlinx.coroutines.launch
 
 /** The latest payments in and out, on-chain and over Lightning. */
@@ -191,7 +192,8 @@ private fun ActivityRow(item: ActivityItem, unit: AmountUnit) {
                     Text(it.text(), style = MaterialTheme.typography.bodySmall, color = TextMuted, maxLines = 1)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(Format.ago(item.timestamp), style = MaterialTheme.typography.bodySmall, color = TextFaint)
+                    // A reward still maturing: when it can be spent, not when it came.
+                    Text(Maturity.whenLine(item) ?: Format.ago(item.timestamp), style = MaterialTheme.typography.bodySmall, color = TextFaint)
                     ActivityLabels.status(item)?.let { (text, tone) ->
                         Pill(
                             text.text(),

@@ -128,10 +128,31 @@ data class OnchainBalance(
     val reservedSat: Long = 0,
     /** Part of [unconfirmedSat]: what channel resizes moved here, confirming. */
     val fromChannelsSat: Long = 0,
+    /**
+     * Mined coins not yet spendable: in none of the figures above. A
+     * dashboard before this field sends none.
+     */
+    val immatureSat: Long = 0,
+    /** When they can be spent, or null when the node doesn't say. */
+    val maturing: OnchainMaturing? = null,
 ) {
     /** Unconfirmed coins other than those from channel resizes. */
     val otherUnconfirmedSat: Long get() = (unconfirmedSat - fromChannelsSat).coerceAtLeast(0)
 }
+
+/**
+ * When the wallet's mined coins can be spent. [blocksUntilFirst] is the blocks
+ * still to be mined before a spend of the first can go in the next one: 0
+ * means now, null that the node can't tell (while it is syncing).
+ */
+@Serializable
+data class OnchainMaturing(
+    val coins: Int = 0,
+    val firstSpendableHeight: Long = 0,
+    val blocksUntilFirst: Long? = null,
+    /** The last to come free; a dashboard before it sends 0. */
+    val lastSpendableHeight: Long = 0,
+)
 
 @Serializable
 data class LightningBalance(
@@ -435,7 +456,16 @@ data class ActivityItem(
     val bitcoinInvoice: ActivityBitcoinInvoice? = null,
     /** The proof of a paid Bitcoin invoice. */
     val preimage: String? = null,
-)
+    /** A block's reward paid to the wallet. */
+    val mined: Boolean = false,
+    /** For a reward, the first block a spend of it can be mined in. */
+    val spendableHeight: Long = 0,
+    /** For a reward, the blocks until it can be spent: 0 now, null not known. */
+    val blocksUntilSpendable: Long? = null,
+) {
+    /** A reward that can't be spent yet. */
+    val maturing: Boolean get() = mined && spendableHeight > 0 && (blocksUntilSpendable == null || blocksUntilSpendable > 0)
+}
 
 /** [amountSat] on the SHA256 chain; [state] is paid, pending or returned. */
 @Serializable

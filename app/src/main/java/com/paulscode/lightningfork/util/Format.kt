@@ -121,6 +121,45 @@ object Format {
     }
 
     /**
+     * How long a mined coin has left, from the [blocks] still to be mined
+     * before a spend of it can go in the next one: "about 6 weeks".
+     *
+     * The count is exact; the duration assumes the ten-minute block target,
+     * not a measured rate, so it reads long on a chain running faster, the
+     * safe side for a wait. Rounded hard and always "about", never a date.
+     * The unit is chosen from the rounded count, so the same wait never reads
+     * two ways a block apart. Sparrow BLAKE2b and the dashboard say the same.
+     */
+    fun maturityWait(blocks: Long): String {
+        val r = res
+        val n = blocks.coerceAtLeast(0)
+        fun round(per: Long) = Math.round(n.toDouble() / per)
+        val hours = round(6)
+        val days = round(144)
+        val weeks = round(1008)
+        val months = round(4320)
+        return when {
+            hours < 1 -> r?.getString(R.string.time_less_than_an_hour) ?: "less than an hour"
+            hours == 1L -> r?.getString(R.string.time_about_an_hour) ?: "about an hour"
+            hours < 72 -> r?.getQuantityString(R.plurals.time_about_hours, quantity(hours), hours) ?: "about $hours hours"
+            days < 14 -> r?.getQuantityString(R.plurals.time_about_days, quantity(days), days) ?: "about $days days"
+            weeks < 10 -> r?.getQuantityString(R.plurals.time_about_weeks, quantity(weeks), weeks) ?: "about $weeks weeks"
+            else -> r?.getQuantityString(R.plurals.time_about_months, quantity(months), months) ?: "about $months months"
+        }
+    }
+
+    /** When a mined coin can be spent: "in about 6 weeks", or "within the hour". */
+    fun maturityWhen(blocks: Long): String {
+        val r = res
+        val n = blocks.coerceAtLeast(0)
+        return if (Math.round(n / 6.0) < 1) {
+            r?.getString(R.string.maturity_within_the_hour) ?: "within the hour"
+        } else {
+            r?.getString(R.string.maturity_in, maturityWait(n)) ?: "in ${maturityWait(n)}"
+        }
+    }
+
+    /**
      * An estimate in [currency] of [sats] at [price] per coin: "≈ $50.00",
      * "≈ 46,00 €". Whole units from a thousand up.
      */

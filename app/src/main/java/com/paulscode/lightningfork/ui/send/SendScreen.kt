@@ -105,6 +105,7 @@ import com.paulscode.lightningfork.ui.theme.Warning
 import com.paulscode.lightningfork.util.Clipboard
 import com.paulscode.lightningfork.util.Coin
 import com.paulscode.lightningfork.util.Format
+import com.paulscode.lightningfork.util.Maturity
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.semantics.Role
@@ -379,6 +380,15 @@ private fun ReviewStep(ui: SendUi, vm: SendViewModel, wallet: WalletState) {
                     color = TextMuted,
                     modifier = Modifier.padding(top = 10.dp, start = 4.dp),
                 )
+                // Mined coins still maturing can't be sent, Max included.
+                Maturity.sendLine(wallet.wallet?.onchain, ui.unit)?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextMuted,
+                        modifier = Modifier.padding(top = 4.dp, start = 4.dp),
+                    )
+                }
                 // Addresses look the same on both chains.
                 Text(
                     stringResource(R.string.send_onchain_chain_warning),

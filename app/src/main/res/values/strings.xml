@@ -46,4 +46,23 @@
         <item quantity="one">about %d day</item>
         <item quantity="other">about %d days</item>
     </plurals>
+    <string name="time_less_than_an_hour">less than an hour</string>
+    <plurals name="time_about_weeks">
+        <item quantity="one">about %d week</item>
+        <item quantity="other">about %d weeks</item>
+    </plurals>
+    <plurals name="time_about_months">
+        <item quantity="one">about %d month</item>
+        <item quantity="other">about %d months</item>
+    </plurals>
+    <string name="maturity_in">in %1$s</string>
+    <string name="maturity_not_in_balance">Not in your balance yet: %1$s from mining, still maturing</string>
+    <string name="maturity_not_in_balance_when">Not in your balance yet: %1$s from mining, spendable %2$s</string>
+    <string name="maturity_not_in_balance_first">Not in your balance yet: %1$s from mining, the first spendable %2$s</string>
+    <string name="maturity_still">Still maturing: %1$s from mining, not included.</string>
+    <string name="maturity_still_when">Still maturing: %1$s from mining, not included (spendable %2$s).</string>
+    <string name="maturity_still_first">Still maturing: %1$s from mining, not included (the first spendable %2$s).</string>
+    <string name="activity_status_maturing">Maturing</string>
+    <string name="activity_spendable_when">Spendable %1$s</string>
+    <string name="maturity_within_the_hour">within the hour</string>
 </resources>

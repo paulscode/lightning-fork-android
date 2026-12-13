@@ -3,6 +3,7 @@ package com.paulscode.lightningfork.ui.activity
 import com.paulscode.lightningfork.R
 import com.paulscode.lightningfork.net.ActivityItem
 import com.paulscode.lightningfork.ui.text.UiText
+import com.paulscode.lightningfork.util.Maturity
 
 /** How a status reads: on its way, did not go through, or came back (nothing lost). */
 enum class StatusTone { Waiting, Failed, Returned }
@@ -40,6 +41,8 @@ object ActivityLabels {
                 else -> null
             }
         }
+        // A mined coin, confirmed but not spendable yet.
+        Maturity.status(item)?.let { return UiText.raw(it) to StatusTone.Waiting }
         return when (item.status) {
             "pending" -> UiText.of(if (item.kind == "onchain") R.string.activity_status_confirming else R.string.activity_status_pending) to StatusTone.Waiting
             "failed" -> UiText.of(R.string.activity_status_failed) to StatusTone.Failed
